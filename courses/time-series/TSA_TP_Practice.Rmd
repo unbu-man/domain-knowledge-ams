@@ -1,0 +1,89 @@
+---
+title: "Time Series Analysis · TP Practice"
+output: html_document
+---
+
+Run the R chunks in order. The examples use simulated data and built-in R functions. Output values belong to these examples.
+
+## 1. Plot a monthly series
+
+```{r monthly-series}
+set.seed(42)
+step <- 1:72
+month <- factor(rep(month.abb, length.out = length(step)), levels = month.abb)
+sales <- 40 + 0.15 * step + 4 * cos(2 * pi * step / 12) + rnorm(length(step))
+sales_ts <- ts(sales, start = c(2020, 1), frequency = 12)
+plot(sales_ts, xlab = "Year", ylab = "Simulated sales")
+```
+
+The simulation includes an upward mean trend and an annual cycle. Look for peaks at similar times each year.
+
+## 2. Compare white noise with a random walk
+
+```{r stationarity}
+noise <- rnorm(160)
+walk <- ts(cumsum(noise))
+layout(matrix(1:2, nrow = 1))
+plot(walk, main = "Random walk", ylab = "Level")
+plot(diff(walk), main = "First differences", ylab = "Change")
+layout(1)
+stopifnot(isTRUE(all.equal(as.numeric(diff(walk)), noise[-1])))
+```
+
+Each difference recovers the corresponding innovation. The first innovation has no previous recorded level to subtract.
+
+## 3. Fit trend and seasonal means
+
+```{r trend-regression}
+fit <- lm(sales ~ step + month)
+cat("Estimated trend per month:", round(coef(fit)["step"], 3), "\n")
+plot(sales_ts, xlab = "Year", ylab = "Simulated sales")
+lines(time(sales_ts), fitted(fit), col = "blue")
+```
+
+```{r residual-check}
+errors <- residuals(fit)
+plot(errors, type = "l", xlab = "Month index", ylab = "Residual")
+abline(h = 0, lty = 2)
+acf(errors, main = "Residual ACF")
+```
+
+Look for a band of residuals around zero and check whether dependence remains at seasonal lags.
+
+## 4. Compare an AR(1) with an MA(1)
+
+```{r ar-ma}
+phi <- 0.7
+theta <- 0.6
+ar1 <- arima.sim(list(ar = phi), n = 200)
+# Chapter 4 uses a minus sign. R adds its MA coefficient.
+ma1 <- arima.sim(list(ma = -theta), n = 200)
+cat("Theoretical lag-1 ACF:", phi, -theta / (1 + theta^2), "\n")
+```
+
+```{r model-acf}
+layout(matrix(1:2, nrow = 1))
+acf(ar1, main = "AR(1) sample ACF")
+acf(ma1, main = "MA(1) sample ACF")
+layout(1)
+```
+
+The AR(1) population ACF decays gradually. The MA(1) population ACF is zero after lag one. The sample values fluctuate.
+
+## 5. Check an ARIMA forecast on later observations
+
+```{r forecast}
+walk_values <- as.numeric(walk)
+h <- 12
+train <- head(walk_values, -h)
+test <- tail(walk_values, h)
+
+model <- arima(train, order = c(0, 1, 0), method = "ML")
+forecast <- as.numeric(predict(model, n.ahead = h)$pred)
+naive <- rep(tail(train, 1), h)
+
+cat("ARIMA MAE:", round(mean(abs(test - forecast)), 3), "\n")
+cat("Naive MAE:", round(mean(abs(test - naive)), 3), "\n")
+```
+
+For a random walk with zero drift, the point forecasts should match the last training value. Both models are compared with the same 12 later observations.
